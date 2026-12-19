@@ -1,0 +1,11 @@
+# środowisko wirtualne i pliki Pythona
+.venv/
+__pycache__/
+*.pyc
+
+# lokalna konfiguracja i stan agenta: nigdy w repo
+config.toml
+state/
+*.db
+
+.idea/
