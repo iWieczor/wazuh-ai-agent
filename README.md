@@ -47,6 +47,12 @@ to podatności (reguła 23506, grupa `vulnerability-detector`).
 - **Pull, nie push.** Wazuh nie wie o agencie: nie ma bloku `<integration>`, który by do niego dzwonił.
   Wyłączony komputer oznacza brak analiz i nic więcej. Po włączeniu agent nadrabia zaległości
   od punktu kontrolnego (alerty są w indexerze 30 dni).
+- **Analiza serii, nie pojedynczych alertów.** Klucz: `agent.name`. Seria jest zamknięta po 5 min
+  ciszy albo 15 min od pierwszego alertu. Pierwotny klucz `rule.id` + `agent.name` zmieniony po
+  pomiarze (19.12.2026): utworzenie roli i jej przypisanie (100156 i 100153) przychodzi w tej samej
+  sekundzie i jest jednym działaniem, a z tamtym kluczem byłoby dwiema seriami. 26 alertów tego dnia
+  to 2 serie. Seria jeszcze trwająca nie jest analizowana: jej alerty czekają do następnego przebiegu.
+  Szacowane obciążenie: 2–3 analizy dziennie po ok. 20 s.
 
 ## Bezpieczeństwo
 
