@@ -81,6 +81,11 @@ class LlmError(Exception):
     """Ollama nie odpowiedziała albo odpowiedź nie pasuje do schematu."""
 
 
+class LlmUnavailable(LlmError):
+    """Ollama nie działa albo nie odpowiada. Warto spróbować później,
+    w przeciwieństwie do złej odpowiedzi, która przy powtórce będzie pewnie taka sama."""
+
+
 def _alert_for_model(alert: Any) -> dict[str, Any]:
     data_text = json.dumps(alert.data, ensure_ascii=False)
     if len(data_text) > MAX_DATA_CHARS:
@@ -167,7 +172,7 @@ def analyze_series(
     try:
         response = client.post("/api/chat", json=body)
     except httpx.TransportError as e:
-        raise LlmError(f"brak połączenia z Ollamą ({e}). Czy Ollama działa?") from e
+        raise LlmUnavailable(f"brak połączenia z Ollamą ({e}). Czy Ollama działa?") from e
     if response.status_code != 200:
         raise LlmError(f"Ollama: HTTP {response.status_code}: {response.text[:300]}")
     return parse_analysis(response.json()["message"]["content"])

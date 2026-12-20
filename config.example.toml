@@ -30,3 +30,25 @@ model = "qwen3:8b"
 num_ctx = 16384
 # Pierwsza analiza po starcie ładuje model do karty, to trwa
 timeout_seconds = 300
+
+[tunnel]
+# Agent (polecenie run) sam zestawia tunel: gcloud (IAP) + ssh. Wartości z wazuh-gcp.
+# enabled = false, jeśli wolisz zestawiać tunel ręcznie.
+enabled = true
+project = "wazuh-lab-516914"
+zone = "europe-central2-a"
+instance = "wazuh"
+service_account = "wazuh-ai-reader@wazuh-lab-516914.iam.gserviceaccount.com"
+# Login konta serwisowego w OS Login:
+#   gcloud compute os-login describe-profile --impersonate-service-account=KONTO
+#     --format="value(posixAccounts[0].username)"
+ssh_user = "sa_NUMER"
+ssh_key = "~/.ssh/wazuh_ai"
+iap_port = 2222
+# Musi się zgadzać z portem w indexer.url
+local_port = 19200
+
+[run]
+interval_seconds = 60
+# Punkt kontrolny i alerty serii, które jeszcze trwają (w .gitignore)
+state_file = "state/state.json"

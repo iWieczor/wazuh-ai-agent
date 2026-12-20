@@ -43,10 +43,31 @@ class OllamaConfig:
 
 
 @dataclass(frozen=True)
+class TunnelConfig:
+    enabled: bool = True
+    project: str = ""
+    zone: str = ""
+    instance: str = "wazuh"
+    service_account: str = ""
+    ssh_user: str = ""
+    ssh_key: Path = Path("~/.ssh/wazuh_ai")
+    iap_port: int = 2222
+    local_port: int = 19200
+
+
+@dataclass(frozen=True)
+class RunConfig:
+    interval_seconds: int = 60
+    state_file: Path = Path("state/state.json")
+
+
+@dataclass(frozen=True)
 class Config:
     indexer: IndexerConfig
     alerts: AlertsConfig
     ollama: OllamaConfig
+    tunnel: TunnelConfig
+    run: RunConfig
 
 
 def load_config(path: Path) -> Config:
@@ -75,8 +96,20 @@ def load_config(path: Path) -> Config:
     alerts = AlertsConfig(**raw.get("alerts", {}))
     ollama = OllamaConfig(**raw.get("ollama", {}))
 
+    tun = dict(raw.get("tunnel", {}))
+    # ~ w ścieżce to katalog domowy; Path sam go nie rozwija
+    tun["ssh_key"] = Path(tun.get("ssh_key", "~/.ssh/wazuh_ai")).expanduser()
+    tunnel = TunnelConfig(**tun)
+
+    run_raw = dict(raw.get("run", {}))
+    run = RunConfig(
+        interval_seconds=int(run_raw.get("interval_seconds", 60)),
+        state_file=(base / run_raw.get("state_file", "state/state.json")).resolve(),
+    )
+
     _validate(indexer, alerts, ollama)
-    return Config(indexer=indexer, alerts=alerts, ollama=ollama)
+    _validate_tunnel(indexer, tunnel)
+    return Config(indexer=indexer, alerts=alerts, ollama=ollama, tunnel=tunnel, run=run)
 
 
 def _validate(indexer: IndexerConfig, alerts: AlertsConfig, ollama: OllamaConfig) -> None:
@@ -94,3 +127,18 @@ def _validate(indexer: IndexerConfig, alerts: AlertsConfig, ollama: OllamaConfig
     if urlparse(ollama.url).hostname not in ("127.0.0.1", "localhost"):
         # Alerty zawierają dane osobowe: model ma działać na tym komputerze
         raise ConfigError(f"ollama.url musi wskazywać na ten komputer, jest: {ollama.url}")
+
+
+def _validate_tunnel(indexer: IndexerConfig, tunnel: TunnelConfig) -> None:
+    if not tunnel.enabled:
+        return  # tunel zestawiany ręcznie
+    missing = [
+        f for f in ("project", "zone", "service_account", "ssh_user") if not getattr(tunnel, f)
+    ]
+    if missing:
+        raise ConfigError(f"brak pól w sekcji [tunnel]: {', '.join(missing)}")
+    if urlparse(indexer.url).port != tunnel.local_port:
+        raise ConfigError(
+            f"port w indexer.url ({urlparse(indexer.url).port}) "
+            f"różni się od tunnel.local_port ({tunnel.local_port})"
+        )
