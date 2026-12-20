@@ -1,0 +1,7 @@
+# Akcje są przypięte po SHA (jak w wazuh-gcp); Dependabot proponuje aktualizacje w PR-ach.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
