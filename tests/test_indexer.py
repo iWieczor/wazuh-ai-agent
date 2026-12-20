@@ -6,7 +6,13 @@ from datetime import UTC, datetime
 import httpx
 import pytest
 
-from wazuh_ai.indexer import Cursor, IndexerError, build_query, fetch_alerts
+from wazuh_ai.indexer import (
+    Cursor,
+    IndexerError,
+    build_query,
+    explain_connection_error,
+    fetch_alerts,
+)
 
 UNTIL = datetime(2026, 12, 20, 12, 0, tzinfo=UTC)
 
@@ -110,9 +116,30 @@ def test_max_alerts_limits_one_run():
     assert len(alerts) == 3
 
 
+def test_unauthorized_tells_how_to_fix_password():
+    def handler(request):
+        return httpx.Response(401)
+
+    with pytest.raises(IndexerError, match="keyring set"):
+        fetch_alerts(client_with(handler), min_level=12, until=UNTIL)
+
+
 def test_forbidden_raises_with_reason():
     def handler(request):
         return httpx.Response(403, json={"error": {"type": "security_exception"}})
 
     with pytest.raises(IndexerError, match="403.*security_exception"):
         fetch_alerts(client_with(handler), min_level=12, until=UNTIL)
+
+
+# --- komunikaty o błędach połączenia ---
+
+
+def test_explains_missing_tunnel():
+    exc = httpx.ConnectError("[WinError 10061] No connection could be made")
+    assert "tunel" in explain_connection_error(exc)
+
+
+def test_explains_bad_certificate():
+    exc = httpx.ConnectError("[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed")
+    assert "root-ca.pem" in explain_connection_error(exc)

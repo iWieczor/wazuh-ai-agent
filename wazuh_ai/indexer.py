@@ -6,11 +6,15 @@ i zwraca alerty. Dzięki temu w testach podstawiamy klienta z atrapą serwera.
 
 from __future__ import annotations
 
+import ssl
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import httpx
+
+if TYPE_CHECKING:
+    from wazuh_ai.config import IndexerConfig
 
 ALERTS_INDEX = "wazuh-alerts-*"
 
@@ -61,6 +65,44 @@ class Alert:
 
 class IndexerError(Exception):
     """Indexer odpowiedział, ale nie tak, jak oczekujemy (np. 401, 403, 500)."""
+
+
+def make_client(cfg: IndexerConfig, password: str) -> httpx.Client:
+    """Klient HTTP do indexera: Basic Auth i certyfikat sprawdzany względem CA Wazuha.
+
+    Kontekst SSL budujemy sami zamiast podawać ścieżkę w verify=: wtedy jest jasne,
+    że ufamy WYŁĄCZNIE temu jednemu CA, a nie systemowej liście zaufanych CA.
+    """
+    ctx = ssl.create_default_context(cafile=str(cfg.ca_file))
+    # Od Pythona 3.13 tryb ścisły (RFC 5280) jest domyślny i wymaga od CA rozszerzenia
+    # Key Usage, którego CA generowane przez instalator Wazuha nie ma. Wyłączamy tylko
+    # ten tryb: łańcuch, podpis, ważność i nazwa (127.0.0.1) są dalej sprawdzane.
+    ctx.verify_flags &= ~ssl.VERIFY_X509_STRICT
+    return httpx.Client(
+        base_url=cfg.url,
+        auth=(cfg.user, password),
+        verify=ctx,
+        timeout=cfg.timeout_seconds,
+    )
+
+
+def explain_connection_error(exc: httpx.TransportError) -> str:
+    """Zamienia błąd połączenia na podpowiedź, co sprawdzić.
+
+    Brak tunelu i zły certyfikat to zupełnie różne problemy, a httpx zgłasza
+    oba jako ConnectError. Rozróżniamy je po przyczynie.
+    """
+    text = f"{exc} {exc.__cause__ or ''}"
+    if "CERTIFICATE_VERIFY_FAILED" in text or "certificate verify failed" in text:
+        return (
+            "certyfikat indexera nie pasuje do ca_file. Jeśli serwer był odbudowany "
+            "od czystego obrazu, pobierz nowy root-ca.pem (README: Certyfikat CA)."
+        )
+    if isinstance(exc, httpx.ConnectError):
+        return "brak połączenia z indexerem. Czy tunel (gcloud + ssh) działa?"
+    if isinstance(exc, httpx.TimeoutException):
+        return "indexer nie odpowiada w zadanym czasie (timeout_seconds)."
+    return f"błąd połączenia: {exc}"
 
 
 def build_query(
@@ -146,6 +188,11 @@ def fetch_alerts(
             min_level=min_level, until=until, after=cursor, start=start, page_size=size
         )
         response = client.post(f"/{ALERTS_INDEX}/_search", json=body)
+        if response.status_code == 401:
+            raise IndexerError(
+                "indexer: HTTP 401, złe hasło albo login. Ustaw hasło ponownie: "
+                "python -m keyring set wazuh-ai-agent wazuh-ai"
+            )
         if response.status_code != 200:
             # Treść błędu z OpenSearch mówi, co poszło nie tak (np. security_exception)
             raise IndexerError(f"indexer: HTTP {response.status_code}: {response.text[:300]}")
