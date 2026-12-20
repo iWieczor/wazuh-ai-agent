@@ -70,3 +70,14 @@ def test_rejects_remote_ollama(tmp_path):
     )
     with pytest.raises(ConfigError, match="ollama.url"):
         load_config(p)
+
+
+def test_tunnel_port_must_match_indexer_url(tmp_path):
+    p = write(
+        tmp_path,
+        '[indexer]\nurl = "https://127.0.0.1:19200"\nuser = "x"\nca_file = "ca.pem"\n'
+        '[tunnel]\nproject = "p"\nzone = "z"\nservice_account = "s"\nssh_user = "u"\n'
+        "local_port = 29200\n",
+    )
+    with pytest.raises(ConfigError, match="local_port"):
+        load_config(p)
