@@ -1,21 +1,23 @@
 """Uruchamianie agenta: python -m wazuh_ai <polecenie>.
 
-Na razie jedno polecenie, `fetch`: pobiera alerty i wypisuje je na ekran.
-Nic nie zapisuje i nie przesuwa punktu kontrolnego, więc można je uruchamiać
-dowolnie wiele razy.
+Polecenia na razie tylko czytają i wypisują: niczego nie zapisują i nie przesuwają
+punktu kontrolnego, więc można je uruchamiać dowolnie wiele razy.
+  fetch    pobiera alerty (albo serie) i wypisuje je
+  analyze  pobiera alerty, grupuje w serie i wypisuje ocenę modelu dla każdej
 """
 
 from __future__ import annotations
 
 import argparse
 import sys
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
 import keyring
 
-from wazuh_ai.config import KEYRING_SERVICE, ConfigError, load_config
+from wazuh_ai.config import KEYRING_SERVICE, Config, ConfigError, load_config
 from wazuh_ai.indexer import (
     Alert,
     IndexerError,
@@ -23,24 +25,23 @@ from wazuh_ai.indexer import (
     fetch_alerts,
     make_client,
 )
+from wazuh_ai.llm import LlmError, analyze_series
 from wazuh_ai.series import group_into_series
 
 
-def cmd_fetch(args: argparse.Namespace) -> int:
-    cfg = load_config(args.config)
+class MissingPassword(Exception):
+    pass
 
+
+def _fetch(cfg: Config, hours: int | None) -> tuple[list[Alert], datetime, int]:
+    """Wspólne dla fetch i analyze: hasło z magazynu haseł i pobranie alertów."""
     password = keyring.get_password(KEYRING_SERVICE, cfg.indexer.user)
     if not password:
-        print(
-            f"Brak hasła w magazynie haseł. Ustaw je:\n"
-            f"  python -m keyring set {KEYRING_SERVICE} {cfg.indexer.user}",
-            file=sys.stderr,
-        )
-        return 2
+        raise MissingPassword
 
     now = datetime.now(UTC)
     until = now - timedelta(minutes=cfg.alerts.lag_minutes)
-    hours = args.hours if args.hours is not None else cfg.alerts.first_run_hours
+    hours = hours if hours is not None else cfg.alerts.first_run_hours
     with make_client(cfg.indexer, password) as client:
         alerts = fetch_alerts(
             client,
@@ -49,6 +50,12 @@ def cmd_fetch(args: argparse.Namespace) -> int:
             start=now - timedelta(hours=hours),
             max_alerts=cfg.alerts.max_per_run,
         )
+    return alerts, until, hours
+
+
+def cmd_fetch(args: argparse.Namespace) -> int:
+    cfg = load_config(args.config)
+    alerts, until, hours = _fetch(cfg, args.hours)
 
     if args.series:
         print_series(alerts, until)
@@ -76,6 +83,28 @@ def print_series(alerts: list[Alert], until: datetime) -> None:
     )
 
 
+def cmd_analyze(args: argparse.Namespace) -> int:
+    cfg = load_config(args.config)
+    alerts, until, _ = _fetch(cfg, args.hours)
+    closed, _ = group_into_series(alerts, until=until)
+    selected = closed[-args.limit :] if args.limit else closed
+    print(f"Serie zamknięte: {len(closed)}, analizuję: {len(selected)}\n")
+
+    with httpx.Client(base_url=cfg.ollama.url, timeout=cfg.ollama.timeout_seconds) as ollama:
+        for s in selected:
+            start = s.start.astimezone().strftime("%Y-%m-%d %H:%M:%S")
+            rules = ", ".join(f"{rule} x{n}" for rule, n in s.rule_counts.items())
+            print(f"=== {start}  {s.agent_name}  [{rules}]")
+            began = time.monotonic()
+            result = analyze_series(ollama, s, model=cfg.ollama.model, num_ctx=cfg.ollama.num_ctx)
+            print(f"{result.verdict}: {result.summary}")
+            print(f"Uzasadnienie: {result.reasoning}")
+            for step in result.next_steps:
+                print(f"  - {step}")
+            print(f"({time.monotonic() - began:.0f} s)\n")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m wazuh_ai")
     parser.add_argument(
@@ -88,15 +117,31 @@ def main(argv: list[str] | None = None) -> int:
     p_fetch.add_argument("--series", action="store_true", help="pokaż serie zamiast alertów")
     p_fetch.set_defaults(func=cmd_fetch)
 
+    p_analyze = sub.add_parser("analyze", help="oceń serie modelem i wypisz (bez wysyłania)")
+    p_analyze.add_argument("--hours", type=int, help="ile godzin wstecz (domyślnie z konfiguracji)")
+    p_analyze.add_argument(
+        "--limit", type=int, default=3, help="tylko N najnowszych serii (0 = wszystkie)"
+    )
+    p_analyze.set_defaults(func=cmd_analyze)
+
     args = parser.parse_args(argv)
     try:
         return args.func(args)
+    except MissingPassword:
+        print(
+            f"Brak hasła w magazynie haseł. Ustaw je:\n"
+            f"  python -m keyring set {KEYRING_SERVICE} wazuh-ai",
+            file=sys.stderr,
+        )
+        return 2
     except ConfigError as e:
         print(f"Błąd konfiguracji: {e}", file=sys.stderr)
     except httpx.TransportError as e:
         print(f"Błąd połączenia: {explain_connection_error(e)}", file=sys.stderr)
     except IndexerError as e:
         print(f"Błąd indexera: {e}", file=sys.stderr)
+    except LlmError as e:
+        print(f"Błąd modelu: {e}", file=sys.stderr)
     return 1
 
 
