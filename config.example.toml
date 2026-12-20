@@ -21,3 +21,12 @@ lag_minutes = 3
 first_run_hours = 24
 # Bezpiecznik: najwięcej alertów w jednym przebiegu
 max_per_run = 1000
+
+[ollama]
+# Model działa na tym komputerze: alerty (adresy IP, loginy) nie opuszczają go.
+url = "http://127.0.0.1:11434"
+model = "qwen3:8b"
+# Okno kontekstu w tokenach; domyślne 4096 w Ollamie to za mało dla serii alertów
+num_ctx = 16384
+# Pierwsza analiza po starcie ładuje model do karty, to trwa
+timeout_seconds = 300

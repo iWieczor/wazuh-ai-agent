@@ -59,3 +59,14 @@ def test_rejects_level_out_of_range(tmp_path):
     )
     with pytest.raises(ConfigError, match="0-15"):
         load_config(p)
+
+
+def test_rejects_remote_ollama(tmp_path):
+    """Alerty zawierają dane osobowe: model musi działać lokalnie."""
+    p = write(
+        tmp_path,
+        '[indexer]\nurl = "https://127.0.0.1:19200"\nuser = "x"\nca_file = "ca.pem"\n'
+        '[ollama]\nurl = "https://api.example.com"\n',
+    )
+    with pytest.raises(ConfigError, match="ollama.url"):
+        load_config(p)
