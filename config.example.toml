@@ -1,0 +1,23 @@
+# Konfiguracja agenta. Skopiuj do config.toml (jest w .gitignore) i dostosuj.
+# Hasła tu nie ma: agent bierze je z Menedżera poświadczeń Windows
+#   python -m keyring set wazuh-ai-agent wazuh-ai
+# Ścieżki względne liczone są od katalogu tego pliku.
+
+[indexer]
+# Lokalny koniec tunelu SSH. 127.0.0.1, nie localhost: na ten adres
+# jest wystawiony certyfikat indexera.
+url = "https://127.0.0.1:19200"
+user = "wazuh-ai"
+# CA indexera, pobrane z serwera (README: Certyfikat CA)
+ca_file = "state/root-ca.pem"
+timeout_seconds = 30
+
+[alerts]
+# Ten sam próg co powiadomienia Slacka w wazuh-gcp
+min_level = 12
+# Alerty trafiają do indexera z opóźnieniem; czytamy tylko starsze niż tyle minut
+lag_minutes = 3
+# Przy pierwszym uruchomieniu (bez punktu kontrolnego): ile godzin wstecz
+first_run_hours = 24
+# Bezpiecznik: najwięcej alertów w jednym przebiegu
+max_per_run = 1000
