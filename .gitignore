@@ -9,3 +9,6 @@ state/
 *.db
 
 .idea/
+
+# robocze zapytania i wyniki z indexera
+agg*.json
