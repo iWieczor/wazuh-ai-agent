@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "wazuh-ai-agent"
+version = "0.1.0"
+description = "Lokalny agent AI do analizy alertów Wazuha"
+requires-python = ">=3.12"
+dependencies = [
+    "httpx>=0.28",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8",
+    "ruff>=0.15",
+]
+
+[tool.setuptools]
+packages = ["wazuh_ai"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+# E/F: błędy i nieużywane importy, I: kolejność importów, UP: nowsza składnia,
+# B: typowe pułapki, S: bezpieczeństwo (np. verify=False)
+select = ["E", "F", "I", "UP", "B", "S"]
+
+[tool.ruff.lint.per-file-ignores]
+# assert w testach jest w porządku
+"tests/*" = ["S101"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

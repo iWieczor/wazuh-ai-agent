@@ -12,3 +12,6 @@ state/
 
 # robocze zapytania i wyniki z indexera
 agg*.json
+
+# metadane instalacji z pip install -e
+*.egg-info/
